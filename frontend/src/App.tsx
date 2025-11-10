@@ -83,7 +83,7 @@ function App() {
     <div className="app">
       <header className="app-header">
         <h1>LatticeBuilder</h1>
-        <p className="subtitle">Phase 0 Prototype - Interactive Lattice Editor</p>
+        <p className="subtitle">Interactive Lattice Editor</p>
       </header>
 
       <div className="app-content">
