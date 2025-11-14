@@ -20,6 +20,10 @@ interface CanvasProps {
   onToggleEdgeSelection: (id: string, multiSelect: boolean) => void;
   onClearSelection: () => void;
   onDeleteNode: (id: string) => void;
+  onSelectNodesAtLevel: (nodeId: string) => void;
+  onSelectNeighbors: (nodeId: string) => void;
+  onInvertSelection: () => void;
+  onSetMultipleNodesSelection: (nodeIds: Set<string>) => void;
 }
 
 export const Canvas = ({
@@ -35,6 +39,10 @@ export const Canvas = ({
   onToggleEdgeSelection,
   onClearSelection,
   onDeleteNode,
+  onSelectNodesAtLevel,
+  onSelectNeighbors,
+  onInvertSelection,
+  onSetMultipleNodesSelection,
 }: CanvasProps) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const { transform, isPanning, startPan, pan, endPan, zoom, screenToCanvas } = usePanZoom();
@@ -42,6 +50,8 @@ export const Canvas = ({
   const [draggingNode, setDraggingNode] = useState<string | null>(null);
   const [edgeStart, setEdgeStart] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
+  const [marqueeStart, setMarqueeStart] = useState<{ x: number; y: number } | null>(null);
+  const [marqueeEnd, setMarqueeEnd] = useState<{ x: number; y: number } | null>(null);
 
   // Handle canvas click
   const handleCanvasClick = (e: ReactMouseEvent<SVGSVGElement>) => {
@@ -54,15 +64,25 @@ export const Canvas = ({
 
     if (currentTool === 'addNode') {
       onAddNode(canvasPoint.x, canvasPoint.y);
-    } else if (currentTool === 'select') {
+    } else if (currentTool === 'select' && !marqueeStart) {
       onClearSelection();
     }
   };
 
-  // Handle mouse down on canvas for panning
+  // Handle mouse down on canvas for panning or marquee selection
   const handleCanvasMouseDown = (e: ReactMouseEvent<SVGSVGElement>) => {
-    if (currentTool === 'pan' || e.button === 1) { // Middle mouse button
+    if (e.target !== svgRef.current && e.target !== e.currentTarget) return;
+
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    if (currentTool === 'pan' || e.button === 1) {
       startPan(e);
+    } else if (currentTool === 'select' && !e.shiftKey) {
+      // Start marquee selection
+      const canvasPoint = screenToCanvas(e.clientX - rect.left, e.clientY - rect.top);
+      setMarqueeStart(canvasPoint);
+      setMarqueeEnd(canvasPoint);
     }
   };
 
@@ -79,6 +99,16 @@ export const Canvas = ({
 
       const canvasPoint = screenToCanvas(e.clientX - rect.left, e.clientY - rect.top);
       onUpdateNode(draggingNode, { x: canvasPoint.x, y: canvasPoint.y });
+      return;
+    }
+
+    // Update marquee selection
+    if (marqueeStart) {
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (!rect) return;
+
+      const canvasPoint = screenToCanvas(e.clientX - rect.left, e.clientY - rect.top);
+      setMarqueeEnd(canvasPoint);
     }
   };
 
@@ -86,6 +116,23 @@ export const Canvas = ({
   const handleMouseUp = () => {
     endPan();
     setDraggingNode(null);
+
+    // Finalize marquee selection
+    if (marqueeStart && marqueeEnd) {
+      const minX = Math.min(marqueeStart.x, marqueeEnd.x);
+      const maxX = Math.max(marqueeStart.x, marqueeEnd.x);
+      const minY = Math.min(marqueeStart.y, marqueeEnd.y);
+      const maxY = Math.max(marqueeStart.y, marqueeEnd.y);
+
+      const selectedNodes = nodes.filter(node =>
+        node.x >= minX && node.x <= maxX && node.y >= minY && node.y <= maxY
+      );
+
+      onSetMultipleNodesSelection(new Set(selectedNodes.map(n => n.id)));
+
+      setMarqueeStart(null);
+      setMarqueeEnd(null);
+    }
   };
 
   // Handle node mouse down
@@ -103,11 +150,6 @@ export const Canvas = ({
         setEdgeStart(null);
       }
     }
-  };
-
-  // Handle node click
-  const handleNodeClick = (e: ReactMouseEvent) => {
-    e.stopPropagation();
   };
 
   // Handle node double-click for renaming
@@ -261,7 +303,6 @@ export const Canvas = ({
               key={node.id}
               transform={`translate(${node.x}, ${node.y})`}
               onMouseDown={(e) => handleNodeMouseDown(e, node.id)}
-              onClick={(e) => handleNodeClick(e)}
               onDoubleClick={(e) => handleNodeDoubleClick(e, node.id)}
               onContextMenu={(e) => handleNodeContextMenu(e, node.id)}
               style={{ cursor: currentTool === 'select' ? 'move' : 'pointer' }}
@@ -297,6 +338,20 @@ export const Canvas = ({
             strokeDasharray="4"
           />
         )}
+
+        {/* Marquee selection rectangle */}
+        {marqueeStart && marqueeEnd && (
+          <rect
+            x={Math.min(marqueeStart.x, marqueeEnd.x)}
+            y={Math.min(marqueeStart.y, marqueeEnd.y)}
+            width={Math.abs(marqueeEnd.x - marqueeStart.x)}
+            height={Math.abs(marqueeEnd.y - marqueeStart.y)}
+            fill="rgba(59, 130, 246, 0.1)"
+            stroke="#3b82f6"
+            strokeWidth={2}
+            strokeDasharray="5,5"
+          />
+        )}
       </g>
 
       {/* Arrow marker for directed edges */}
@@ -327,6 +382,9 @@ export const Canvas = ({
         onSetBottom={handleSetBottom}
         onSetTop={handleSetTop}
         onDelete={onDeleteNode}
+        onSelectAtLevel={onSelectNodesAtLevel}
+        onSelectNeighbors={onSelectNeighbors}
+        onInvertSelection={onInvertSelection}
         onClose={() => setContextMenu(null)}
       />
     )}

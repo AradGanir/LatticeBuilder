@@ -2,11 +2,13 @@
  * Main App component
  */
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Canvas } from './components/Canvas';
 import { Toolbar } from './components/Toolbar';
 import { SagePanel } from './components/SagePanel';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { useCanvasState } from './hooks/useCanvasState';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { saveToLocalStorage, loadFromLocalStorage } from './utils/storage';
 import { copyToClipboard } from './utils/sageExport';
 import { importFromSagePrompt } from './utils/sageImport';
@@ -27,12 +29,24 @@ function App() {
     toggleNodeSelection,
     toggleEdgeSelection,
     clearSelection,
+    invertSelection,
+    selectNodesAtLevel,
+    selectNeighbors,
+    setMultipleNodesSelection,
     deleteSelected,
     setCurrentTool,
     loadLattice,
     getLatticeData,
     clear,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    copySelected,
+    paste,
   } = useCanvasState();
+
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
 
   const handleSave = useCallback(() => {
     const lattice = getLatticeData();
@@ -79,6 +93,20 @@ function App() {
     }
   }, [loadLattice]);
 
+  // Keyboard shortcuts
+  useKeyboardShortcuts({
+    onDelete: deleteSelected,
+    onUndo: undo,
+    onRedo: redo,
+    onCopy: copySelected,
+    onPaste: paste,
+    onSetTool: setCurrentTool,
+    onClearSelection: clearSelection,
+    onShowHelp: () => setShowShortcutsModal(true),
+    canUndo,
+    canRedo,
+  });
+
   return (
     <div className="app">
       <header className="app-header">
@@ -113,6 +141,10 @@ function App() {
             onToggleNodeSelection={toggleNodeSelection}
             onToggleEdgeSelection={toggleEdgeSelection}
             onClearSelection={clearSelection}
+            onSelectNodesAtLevel={selectNodesAtLevel}
+            onSelectNeighbors={selectNeighbors}
+            onInvertSelection={invertSelection}
+            onSetMultipleNodesSelection={setMultipleNodesSelection}
           />
 
           <div className="canvas-info">
@@ -120,6 +152,8 @@ function App() {
             <span>Edges: {edges.length}</span>
             <span>Selected: {selectedNodeIds.size + selectedEdgeIds.size}</span>
             <span>Tool: {currentTool}</span>
+            {canUndo && <span style={{ cursor: 'pointer' }} onClick={undo} title="Undo (Ctrl+Z)">↶</span>}
+            {canRedo && <span style={{ cursor: 'pointer' }} onClick={redo} title="Redo (Ctrl+Shift+Z)">↷</span>}
           </div>
         </div>
 
@@ -128,6 +162,11 @@ function App() {
           selectedNodeIds={selectedNodeIds}
         />
       </div>
+
+      {/* Modals */}
+      {showShortcutsModal && (
+        <ShortcutsModal onClose={() => setShowShortcutsModal(false)} />
+      )}
     </div>
   );
 }

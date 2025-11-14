@@ -15,6 +15,9 @@ interface ContextMenuProps {
   onSetBottom: (nodeId: string) => void;
   onSetTop: (nodeId: string) => void;
   onDelete: (nodeId: string) => void;
+  onSelectAtLevel: (nodeId: string) => void;
+  onSelectNeighbors: (nodeId: string) => void;
+  onInvertSelection: () => void;
   onClose: () => void;
 }
 
@@ -29,6 +32,9 @@ export const ContextMenu = ({
   onSetBottom,
   onSetTop,
   onDelete,
+  onSelectAtLevel,
+  onSelectNeighbors,
+  onInvertSelection,
   onClose,
 }: ContextMenuProps) => {
   useEffect(() => {
@@ -91,6 +97,38 @@ export const ContextMenu = ({
         }}
       >
         {isTop ? '[Active] ' : ''}Set as Top (1)
+      </button>
+
+      <div className="context-menu-divider" />
+
+      <button
+        className="context-menu-item"
+        onClick={() => {
+          onSelectAtLevel(nodeId);
+          onClose();
+        }}
+      >
+        Select All at Level
+      </button>
+
+      <button
+        className="context-menu-item"
+        onClick={() => {
+          onSelectNeighbors(nodeId);
+          onClose();
+        }}
+      >
+        Select Neighbors
+      </button>
+
+      <button
+        className="context-menu-item"
+        onClick={() => {
+          onInvertSelection();
+          onClose();
+        }}
+      >
+        Invert Selection
       </button>
 
       <div className="context-menu-divider" />
