@@ -16,6 +16,7 @@ interface SageScript {
 interface SagePanelProps {
   latticeData: LatticeData;
   selectedNodeIds: Set<string>;
+  onResultsUpdate?: (scriptName: string, results: string, success: boolean, useJoinClosed: boolean) => void;
 }
 
 interface ScriptResult {
@@ -26,12 +27,11 @@ interface ScriptResult {
   error: string | null;
 }
 
-export const SagePanel = ({ latticeData, selectedNodeIds }: SagePanelProps) => {
+export const SagePanel = ({ latticeData, selectedNodeIds, onResultsUpdate }: SagePanelProps) => {
   const [scripts, setScripts] = useState<SageScript[]>([]);
   const [sageAvailable, setSageAvailable] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [executing, setExecuting] = useState<boolean>(false);
-  const [selectedScript, setSelectedScript] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<ScriptResult | null>(null);
   const [useJoinClosed, setUseJoinClosed] = useState<boolean>(false);
 
@@ -73,9 +73,10 @@ export const SagePanel = ({ latticeData, selectedNodeIds }: SagePanelProps) => {
     setExecuting(true);
     setLastResult(null);
 
+    // Extract script name from file path (remove .sage extension)
+    const scriptFileName = scriptName.split('/').pop()?.replace('.sage', '') || '';
+
     try {
-      // Extract script name from file path (remove .sage extension)
-      const scriptFileName = scriptName.split('/').pop()?.replace('.sage', '') || '';
 
       // Prepare additional variables (e.g., selected elements)
       const selectedElements = Array.from(selectedNodeIds)
@@ -101,15 +102,32 @@ export const SagePanel = ({ latticeData, selectedNodeIds }: SagePanelProps) => {
 
       const result = await response.json();
       setLastResult(result);
+
+      // Call onResultsUpdate callback if provided
+      if (onResultsUpdate) {
+        const resultStr = result.success && result.result
+          ? (typeof result.result === 'string'
+              ? result.result
+              : JSON.stringify(result.result, null, 2))
+          : (result.error || 'Script execution failed');
+
+        onResultsUpdate(scriptFileName, resultStr, result.success, useJoinClosed);
+      }
     } catch (error) {
       console.error('Error executing script:', error);
-      setLastResult({
+      const errorResult = {
         success: false,
         result: null,
         stdout: '',
         stderr: '',
         error: `Network error: ${error}`,
-      });
+      };
+      setLastResult(errorResult);
+
+      // Call onResultsUpdate with error if provided
+      if (onResultsUpdate) {
+        onResultsUpdate(scriptFileName || 'Unknown Script', `Error: ${error}`, false, useJoinClosed);
+      }
     } finally {
       setExecuting(false);
     }

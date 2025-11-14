@@ -11,7 +11,7 @@ interface ToolbarProps {
   onDelete: () => void;
   onClear: () => void;
   onSave: () => void;
-  onLoad: () => void;
+  onOpenLibrary: () => void;
   onExport: () => void;
   onImportSage: () => void;
   onLoadTemplate: (templateIndex: number) => void;
@@ -23,7 +23,7 @@ export const Toolbar = ({
   onDelete,
   onClear,
   onSave,
-  onLoad,
+  onOpenLibrary,
   onExport,
   onImportSage,
   onLoadTemplate,
@@ -80,8 +80,8 @@ export const Toolbar = ({
         <button className="action-button" onClick={onSave}>
           Save
         </button>
-        <button className="action-button" onClick={onLoad}>
-          Load
+        <button className="action-button" onClick={onOpenLibrary}>
+          Library
         </button>
         <button className="action-button" onClick={onExport}>
           Export Sage

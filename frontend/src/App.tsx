@@ -2,14 +2,16 @@
  * Main App component
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { Canvas } from './components/Canvas';
 import { Toolbar } from './components/Toolbar';
 import { SagePanel } from './components/SagePanel';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { SaveLatticeModal } from './components/SaveLatticeModal';
+import { LatticeLibrary } from './components/LatticeLibrary';
 import { useCanvasState } from './hooks/useCanvasState';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
-import { saveToLocalStorage, loadFromLocalStorage } from './utils/storage';
+import { useLatticeStorage } from './hooks/useLatticeStorage';
 import { copyToClipboard } from './utils/sageExport';
 import { importFromSagePrompt } from './utils/sageImport';
 import { latticeTemplates } from './utils/latticeTemplates';
@@ -46,22 +48,98 @@ function App() {
     paste,
   } = useCanvasState();
 
+  const {
+    lattices,
+    folders,
+    isLoading: isLoadingLattices,
+    loadLattices,
+    loadFolders,
+    saveLattice,
+    saveFolder,
+    deleteLattice,
+    deleteFolder,
+    updateLatticeMetadata,
+  } = useLatticeStorage();
+
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [showLibrary, setShowLibrary] = useState(false);
+  const [sageResults, setSageResults] = useState<Array<{scriptName: string; result: string; timestamp: number; success: boolean; useJoinClosed: boolean}>>([]);
+  const [currentLatticeId, setCurrentLatticeId] = useState<string | null>(null);
+
+  // Load folders on mount
+  useEffect(() => {
+    loadFolders();
+  }, [loadFolders]);
+
+  // Clear sage results when lattice structure changes
+  useEffect(() => {
+    // Only clear if we have results to clear
+    if (sageResults.length > 0) {
+      setSageResults([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes.length, edges.length]);
+
+  // Handle Sage results from main canvas
+  const handleSageResultsUpdate = useCallback((scriptName: string, result: string, success: boolean, useJoinClosed: boolean) => {
+    const newResult = {
+      scriptName,
+      result,
+      timestamp: Date.now(),
+      success,
+      useJoinClosed,
+    };
+    setSageResults(prev => [...prev, newResult]);
+  }, []);
+
+  const handleClearSageResults = useCallback(() => {
+    setSageResults([]);
+  }, []);
 
   const handleSave = useCallback(() => {
-    const lattice = getLatticeData();
-    saveToLocalStorage(lattice);
-    alert('Lattice saved to browser storage!');
-  }, [getLatticeData]);
+    setShowSaveModal(true);
+  }, []);
 
-  const handleLoad = useCallback(() => {
-    const lattice = loadFromLocalStorage();
-    if (lattice) {
-      loadLattice(lattice);
-      alert(`Loaded lattice with ${lattice.nodes.length} nodes and ${lattice.edges.length} edges`);
+  const handleSaveToStorage = useCallback(async (data: {
+    name: string;
+    description: string;
+    tags: string[];
+    folderId: string;
+    dateCreated: number;
+    dateModified: number;
+    notes: string;
+    executionResults?: string;
+  }) => {
+    const latticeData = getLatticeData();
+    await saveLattice({
+      ...data,
+      latticeData,
+    }, currentLatticeId || undefined);
+
+    if (currentLatticeId) {
+      alert('Lattice updated in library!');
     } else {
-      alert('No saved lattice found in browser storage');
+      alert('Lattice saved to library!');
     }
+
+    // Keep the current lattice ID if we just updated it
+    if (!currentLatticeId) {
+      // If it was a new save, we could set the ID here, but saveLattice doesn't return it currently
+      // For now, we'll just clear the sage results
+      setSageResults([]);
+    }
+  }, [getLatticeData, saveLattice, currentLatticeId]);
+
+  const handleOpenLibrary = useCallback(() => {
+    setShowLibrary(true);
+  }, []);
+
+  const handleLoadFromLibrary = useCallback(async (savedLattice: any) => {
+    loadLattice(savedLattice.latticeData);
+    setCurrentLatticeId(savedLattice.id);
+    setSageResults([]); // Clear any existing sage results when loading a lattice
+    alert(`Loaded "${savedLattice.name}" from library. You can now edit and save changes.`);
   }, [loadLattice]);
 
   const handleExport = useCallback(() => {
@@ -70,8 +148,10 @@ function App() {
   }, [getLatticeData]);
 
   const handleClear = useCallback(() => {
-    if (confirm('Are you sure you want to clear the canvas?')) {
+    if (confirm('Are you sure you want to clear the canvas? This will start a new lattice.')) {
       clear();
+      setCurrentLatticeId(null);
+      setSageResults([]);
     }
   }, [clear]);
 
@@ -81,6 +161,8 @@ function App() {
       const lattice = template.generate();
       if (lattice.nodes.length > 0) {
         loadLattice(lattice);
+        setCurrentLatticeId(null);
+        setSageResults([]);
       }
     }
   }, [loadLattice]);
@@ -89,6 +171,8 @@ function App() {
     const lattice = importFromSagePrompt();
     if (lattice) {
       loadLattice(lattice);
+      setCurrentLatticeId(null);
+      setSageResults([]);
       alert(`Imported lattice with ${lattice.nodes.length} nodes and ${lattice.edges.length} edges`);
     }
   }, [loadLattice]);
@@ -121,7 +205,7 @@ function App() {
           onDelete={deleteSelected}
           onClear={handleClear}
           onSave={handleSave}
-          onLoad={handleLoad}
+          onOpenLibrary={handleOpenLibrary}
           onExport={handleExport}
           onImportSage={handleImportSage}
           onLoadTemplate={handleLoadTemplate}
@@ -152,6 +236,18 @@ function App() {
             <span>Edges: {edges.length}</span>
             <span>Selected: {selectedNodeIds.size + selectedEdgeIds.size}</span>
             <span>Tool: {currentTool}</span>
+            {currentLatticeId && (
+              <span style={{
+                backgroundColor: '#dcfce7',
+                color: '#15803d',
+                padding: '2px 8px',
+                borderRadius: '10px',
+                fontSize: '12px',
+                fontWeight: 600
+              }}>
+                Editing: {lattices.find(l => l.id === currentLatticeId)?.name || 'Saved Lattice'}
+              </span>
+            )}
             {canUndo && <span style={{ cursor: 'pointer' }} onClick={undo} title="Undo (Ctrl+Z)">↶</span>}
             {canRedo && <span style={{ cursor: 'pointer' }} onClick={redo} title="Redo (Ctrl+Shift+Z)">↷</span>}
           </div>
@@ -160,12 +256,40 @@ function App() {
         <SagePanel
           latticeData={getLatticeData()}
           selectedNodeIds={selectedNodeIds}
+          onResultsUpdate={handleSageResultsUpdate}
         />
       </div>
 
       {/* Modals */}
       {showShortcutsModal && (
         <ShortcutsModal onClose={() => setShowShortcutsModal(false)} />
+      )}
+
+      {showSaveModal && (
+        <SaveLatticeModal
+          latticeData={getLatticeData()}
+          folders={folders}
+          sageResults={sageResults}
+          onClearSageResults={handleClearSageResults}
+          onSave={handleSaveToStorage}
+          onClose={() => setShowSaveModal(false)}
+          existingData={currentLatticeId ? lattices.find(l => l.id === currentLatticeId) : undefined}
+        />
+      )}
+
+      {showLibrary && (
+        <LatticeLibrary
+          lattices={lattices}
+          folders={folders}
+          isLoading={isLoadingLattices}
+          onLoad={handleLoadFromLibrary}
+          onDelete={deleteLattice}
+          onUpdateMetadata={updateLatticeMetadata}
+          onRefresh={loadLattices}
+          onSaveFolder={saveFolder}
+          onDeleteFolder={deleteFolder}
+          onClose={() => setShowLibrary(false)}
+        />
       )}
     </div>
   );
