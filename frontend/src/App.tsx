@@ -11,7 +11,7 @@ import { SaveLatticeModal } from './components/SaveLatticeModal';
 import { LatticeLibrary } from './components/LatticeLibrary';
 import { useCanvasState } from './hooks/useCanvasState';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
-import { useLatticeStorage } from './hooks/useLatticeStorage';
+import { useLatticeStorageAPI as useLatticeStorage } from './hooks/useLatticeStorageAPI';
 import { copyToClipboard } from './utils/sageExport';
 import { importFromSagePrompt } from './utils/sageImport';
 import { latticeTemplates } from './utils/latticeTemplates';
@@ -52,6 +52,8 @@ function App() {
     lattices,
     folders,
     isLoading: isLoadingLattices,
+    fileSystemEnabled,
+    isFileSystemSupported,
     loadLattices,
     loadFolders,
     saveLattice,
@@ -59,6 +61,8 @@ function App() {
     deleteLattice,
     deleteFolder,
     updateLatticeMetadata,
+    enableFileSystemStorage,
+    disableFileSystemStorage,
   } = useLatticeStorage();
 
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -209,6 +213,10 @@ function App() {
           onExport={handleExport}
           onImportSage={handleImportSage}
           onLoadTemplate={handleLoadTemplate}
+          fileSystemEnabled={fileSystemEnabled}
+          isFileSystemSupported={isFileSystemSupported}
+          onEnableFileSystem={enableFileSystemStorage}
+          onDisableFileSystem={disableFileSystemStorage}
         />
 
         <div className="canvas-container">

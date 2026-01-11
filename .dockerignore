@@ -1,0 +1,47 @@
+# Node modules
+frontend/node_modules
+backend/__pycache__
+backend/*.pyc
+
+# Build artifacts
+frontend/dist
+
+# Git
+.git
+.gitignore
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local development
+*.env
+.env.local
+
+# Database files (will be created in container)
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+npm-debug.log*
+
+# Testing
+coverage
+.pytest_cache
+
+# Documentation (keep it light)
+*.md
+!README.md
+
+# Docker files (don't need these inside the image)
+docker-compose.yml
+Dockerfile
+.dockerignore

@@ -3,10 +3,11 @@ LatticeBuilder Backend - Phase 1
 FastAPI server with real Sage integration
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional, List, Dict, Any
+from sqlalchemy.orm import Session
 import json
 import os
 import sys
@@ -19,13 +20,19 @@ sys.path.insert(0, str(project_root))
 
 from sage_scripts import discover_scripts, get_script_content, parse_script_metadata
 from backend.sage_executor import execute_sage_script, check_sage_available
+from backend.database import init_db, get_db, DBFolder, DBLattice
 
 app = FastAPI(title="LatticeBuilder API", version="0.1.0")
+
+# Initialize database on startup
+@app.on_event("startup")
+def startup_event():
+    init_db()
 
 # Configure CORS for local development
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_origins=["http://localhost:5173", "http://localhost:3000", "*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -86,6 +93,64 @@ class ScriptMetadataResponse(BaseModel):
     returns: str
     file_path: str
 
+# Storage models
+class FolderCreate(BaseModel):
+    name: str
+    color: Optional[str] = None
+    icon: Optional[str] = None
+
+class FolderUpdate(BaseModel):
+    name: Optional[str] = None
+    color: Optional[str] = None
+    icon: Optional[str] = None
+
+class FolderResponse(BaseModel):
+    id: str
+    name: str
+    color: Optional[str] = None
+    icon: Optional[str] = None
+    dateCreated: int
+
+class SavedLatticeCreate(BaseModel):
+    name: str
+    description: str = ""
+    tags: List[str] = []
+    folderId: str
+    dateCreated: int
+    dateModified: int
+    latticeData: LatticeData
+    sageExport: str = ""
+    executionResults: Optional[str] = None
+    notes: str = ""
+    thumbnail: Optional[str] = None
+
+class SavedLatticeUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    tags: Optional[List[str]] = None
+    folderId: Optional[str] = None
+    dateCreated: Optional[int] = None
+    dateModified: Optional[int] = None
+    latticeData: Optional[LatticeData] = None
+    sageExport: Optional[str] = None
+    executionResults: Optional[str] = None
+    notes: Optional[str] = None
+    thumbnail: Optional[str] = None
+
+class SavedLatticeResponse(BaseModel):
+    id: str
+    name: str
+    description: str
+    tags: List[str]
+    folderId: str
+    dateCreated: int
+    dateModified: int
+    latticeData: LatticeData
+    sageExport: str
+    executionResults: Optional[str] = None
+    notes: str
+    thumbnail: Optional[str] = None
+
 # In-memory storage for Phase 0
 lattice_store: Dict[str, LatticeData] = {}
 
@@ -99,6 +164,261 @@ def read_root():
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
+
+# ============================================================================
+# FOLDER ENDPOINTS
+# ============================================================================
+
+@app.get("/api/folders", response_model=List[FolderResponse])
+def list_folders(db: Session = Depends(get_db)):
+    """Get all folders"""
+    folders = db.query(DBFolder).all()
+    return [
+        FolderResponse(
+            id=f.id,
+            name=f.name,
+            color=f.color,
+            icon=f.icon,
+            dateCreated=f.date_created
+        )
+        for f in folders
+    ]
+
+@app.post("/api/folders", response_model=FolderResponse, status_code=201)
+def create_folder(folder: FolderCreate, db: Session = Depends(get_db)):
+    """Create a new folder"""
+    import uuid
+    folder_id = str(uuid.uuid4())
+
+    db_folder = DBFolder(
+        id=folder_id,
+        name=folder.name,
+        color=folder.color,
+        icon=folder.icon,
+        date_created=int(datetime.now().timestamp() * 1000)
+    )
+
+    db.add(db_folder)
+    db.commit()
+    db.refresh(db_folder)
+
+    return FolderResponse(
+        id=db_folder.id,
+        name=db_folder.name,
+        color=db_folder.color,
+        icon=db_folder.icon,
+        dateCreated=db_folder.date_created
+    )
+
+@app.get("/api/folders/{folder_id}", response_model=FolderResponse)
+def get_folder(folder_id: str, db: Session = Depends(get_db)):
+    """Get a specific folder"""
+    folder = db.query(DBFolder).filter(DBFolder.id == folder_id).first()
+    if not folder:
+        raise HTTPException(status_code=404, detail="Folder not found")
+
+    return FolderResponse(
+        id=folder.id,
+        name=folder.name,
+        color=folder.color,
+        icon=folder.icon,
+        dateCreated=folder.date_created
+    )
+
+@app.put("/api/folders/{folder_id}", response_model=FolderResponse)
+def update_folder(folder_id: str, folder_update: FolderUpdate, db: Session = Depends(get_db)):
+    """Update a folder"""
+    folder = db.query(DBFolder).filter(DBFolder.id == folder_id).first()
+    if not folder:
+        raise HTTPException(status_code=404, detail="Folder not found")
+
+    if folder_update.name is not None:
+        folder.name = folder_update.name
+    if folder_update.color is not None:
+        folder.color = folder_update.color
+    if folder_update.icon is not None:
+        folder.icon = folder_update.icon
+
+    db.commit()
+    db.refresh(folder)
+
+    return FolderResponse(
+        id=folder.id,
+        name=folder.name,
+        color=folder.color,
+        icon=folder.icon,
+        dateCreated=folder.date_created
+    )
+
+@app.delete("/api/folders/{folder_id}")
+def delete_folder(folder_id: str, db: Session = Depends(get_db)):
+    """Delete a folder (moves lattices to uncategorized)"""
+    folder = db.query(DBFolder).filter(DBFolder.id == folder_id).first()
+    if not folder:
+        raise HTTPException(status_code=404, detail="Folder not found")
+
+    # Move all lattices in this folder to uncategorized
+    db.query(DBLattice).filter(DBLattice.folder_id == folder_id).update(
+        {"folder_id": "__uncategorized__"}
+    )
+
+    db.delete(folder)
+    db.commit()
+
+    return {"message": "Folder deleted successfully"}
+
+# ============================================================================
+# LATTICE STORAGE ENDPOINTS
+# ============================================================================
+
+@app.get("/api/storage/lattices", response_model=List[SavedLatticeResponse])
+def list_saved_lattices(db: Session = Depends(get_db)):
+    """Get all saved lattices"""
+    lattices = db.query(DBLattice).all()
+    return [
+        SavedLatticeResponse(
+            id=l.id,
+            name=l.name,
+            description=l.description,
+            tags=l.tags,
+            folderId=l.folder_id,
+            dateCreated=l.date_created,
+            dateModified=l.date_modified,
+            latticeData=l.lattice_data,
+            sageExport=l.sage_export,
+            executionResults=l.execution_results,
+            notes=l.notes,
+            thumbnail=l.thumbnail
+        )
+        for l in lattices
+    ]
+
+@app.post("/api/storage/lattices", response_model=SavedLatticeResponse, status_code=201)
+def save_lattice_to_storage(lattice: SavedLatticeCreate, db: Session = Depends(get_db)):
+    """Save a new lattice"""
+    import uuid
+    lattice_id = str(uuid.uuid4())
+
+    db_lattice = DBLattice(
+        id=lattice_id,
+        name=lattice.name,
+        description=lattice.description,
+        tags=lattice.tags,
+        folder_id=lattice.folderId,
+        date_created=lattice.dateCreated,
+        date_modified=lattice.dateModified,
+        lattice_data=lattice.latticeData.dict(),
+        sage_export=lattice.sageExport,
+        execution_results=lattice.executionResults,
+        notes=lattice.notes,
+        thumbnail=lattice.thumbnail
+    )
+
+    db.add(db_lattice)
+    db.commit()
+    db.refresh(db_lattice)
+
+    return SavedLatticeResponse(
+        id=db_lattice.id,
+        name=db_lattice.name,
+        description=db_lattice.description,
+        tags=db_lattice.tags,
+        folderId=db_lattice.folder_id,
+        dateCreated=db_lattice.date_created,
+        dateModified=db_lattice.date_modified,
+        latticeData=LatticeData(**db_lattice.lattice_data),
+        sageExport=db_lattice.sage_export,
+        executionResults=db_lattice.execution_results,
+        notes=db_lattice.notes,
+        thumbnail=db_lattice.thumbnail
+    )
+
+@app.get("/api/storage/lattices/{lattice_id}", response_model=SavedLatticeResponse)
+def get_saved_lattice(lattice_id: str, db: Session = Depends(get_db)):
+    """Get a specific saved lattice"""
+    lattice = db.query(DBLattice).filter(DBLattice.id == lattice_id).first()
+    if not lattice:
+        raise HTTPException(status_code=404, detail="Lattice not found")
+
+    return SavedLatticeResponse(
+        id=lattice.id,
+        name=lattice.name,
+        description=lattice.description,
+        tags=lattice.tags,
+        folderId=lattice.folder_id,
+        dateCreated=lattice.date_created,
+        dateModified=lattice.date_modified,
+        latticeData=LatticeData(**lattice.lattice_data),
+        sageExport=lattice.sage_export,
+        executionResults=lattice.execution_results,
+        notes=lattice.notes,
+        thumbnail=lattice.thumbnail
+    )
+
+@app.put("/api/storage/lattices/{lattice_id}", response_model=SavedLatticeResponse)
+def update_saved_lattice(lattice_id: str, lattice_update: SavedLatticeUpdate, db: Session = Depends(get_db)):
+    """Update a saved lattice"""
+    lattice = db.query(DBLattice).filter(DBLattice.id == lattice_id).first()
+    if not lattice:
+        raise HTTPException(status_code=404, detail="Lattice not found")
+
+    # Update fields if provided
+    if lattice_update.name is not None:
+        lattice.name = lattice_update.name
+    if lattice_update.description is not None:
+        lattice.description = lattice_update.description
+    if lattice_update.tags is not None:
+        lattice.tags = lattice_update.tags
+    if lattice_update.folderId is not None:
+        lattice.folder_id = lattice_update.folderId
+    if lattice_update.dateCreated is not None:
+        lattice.date_created = lattice_update.dateCreated
+    if lattice_update.dateModified is not None:
+        lattice.date_modified = lattice_update.dateModified
+    if lattice_update.latticeData is not None:
+        lattice.lattice_data = lattice_update.latticeData.dict()
+    if lattice_update.sageExport is not None:
+        lattice.sage_export = lattice_update.sageExport
+    if lattice_update.executionResults is not None:
+        lattice.execution_results = lattice_update.executionResults
+    if lattice_update.notes is not None:
+        lattice.notes = lattice_update.notes
+    if lattice_update.thumbnail is not None:
+        lattice.thumbnail = lattice_update.thumbnail
+
+    db.commit()
+    db.refresh(lattice)
+
+    return SavedLatticeResponse(
+        id=lattice.id,
+        name=lattice.name,
+        description=lattice.description,
+        tags=lattice.tags,
+        folderId=lattice.folder_id,
+        dateCreated=lattice.date_created,
+        dateModified=lattice.date_modified,
+        latticeData=LatticeData(**lattice.lattice_data),
+        sageExport=lattice.sage_export,
+        executionResults=lattice.execution_results,
+        notes=lattice.notes,
+        thumbnail=lattice.thumbnail
+    )
+
+@app.delete("/api/storage/lattices/{lattice_id}")
+def delete_saved_lattice(lattice_id: str, db: Session = Depends(get_db)):
+    """Delete a saved lattice"""
+    lattice = db.query(DBLattice).filter(DBLattice.id == lattice_id).first()
+    if not lattice:
+        raise HTTPException(status_code=404, detail="Lattice not found")
+
+    db.delete(lattice)
+    db.commit()
+
+    return {"message": "Lattice deleted successfully"}
+
+# ============================================================================
+# SAGE INTEGRATION ENDPOINTS
+# ============================================================================
 
 @app.post("/api/sage/execute", response_model=SageExecuteResponse)
 def execute_sage_code(request: SageExecuteRequest):

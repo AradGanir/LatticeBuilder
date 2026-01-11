@@ -15,6 +15,10 @@ interface ToolbarProps {
   onExport: () => void;
   onImportSage: () => void;
   onLoadTemplate: (templateIndex: number) => void;
+  fileSystemEnabled?: boolean;
+  isFileSystemSupported?: boolean;
+  onEnableFileSystem?: () => void;
+  onDisableFileSystem?: () => void;
 }
 
 export const Toolbar = ({
@@ -27,6 +31,10 @@ export const Toolbar = ({
   onExport,
   onImportSage,
   onLoadTemplate,
+  fileSystemEnabled = false,
+  isFileSystemSupported = false,
+  onEnableFileSystem,
+  onDisableFileSystem,
 }: ToolbarProps) => {
   const tools: { id: Tool; label: string }[] = [
     { id: 'select', label: 'Select' },
@@ -89,6 +97,59 @@ export const Toolbar = ({
         <button className="action-button" onClick={onImportSage}>
           Import Sage
         </button>
+      </div>
+
+      <div className="toolbar-section">
+        <h3>Storage</h3>
+        {fileSystemEnabled ? (
+          <>
+            <div style={{
+              fontSize: '12px',
+              color: '#15803d',
+              marginBottom: '8px',
+              padding: '4px 8px',
+              backgroundColor: '#dcfce7',
+              borderRadius: '4px'
+            }}>
+              ✓ File System Active
+            </div>
+            <button
+              className="action-button"
+              onClick={onDisableFileSystem}
+              title="Switch back to browser storage"
+            >
+              Use Browser Storage
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              className="action-button"
+              onClick={onEnableFileSystem}
+              disabled={!isFileSystemSupported}
+              title={isFileSystemSupported
+                ? "Save lattices as local files on your computer"
+                : "File System Access API not supported in this browser"}
+              style={{
+                opacity: isFileSystemSupported ? 1 : 0.5,
+                cursor: isFileSystemSupported ? 'pointer' : 'not-allowed'
+              }}
+            >
+              Use Local Files
+            </button>
+            {!isFileSystemSupported && (
+              <div style={{
+                fontSize: '11px',
+                color: '#dc2626',
+                marginTop: '6px',
+                padding: '4px',
+                lineHeight: '1.3'
+              }}>
+                Not supported in this browser. Use Chrome, Edge, or Safari 15.2+
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
